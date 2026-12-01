@@ -15,12 +15,14 @@ import java.time.temporal.ChronoUnit;
 /**
  * The services this one calls inside the cluster, over k8s DNS.<br>
  * {@code database} - database-service, the device registry: the opening sensors of the rooms and
- * the BTHome gateways that hear them (HAS-232).
+ * the BTHome gateways that hear them (HAS-232).<br>
+ * {@code weather} - weather-service, the temperature outside of a room opening left open in the cold (HAS-547).
  */
 @Validated
 @ConfigurationProperties(prefix = "internal.service")
 public record InternalServiceProperties(
-    @NotNull @Valid Endpoint database
+    @NotNull @Valid Endpoint database,
+    @NotNull @Valid Endpoint weather
 ) {
 
     /**

@@ -3,7 +3,8 @@ package cloud.cholewa.heating.config;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionNameStrategy;
-import org.springframework.boot.amqp.autoconfigure.RabbitProperties;
+import org.springframework.boot.rabbitmq.autoconfigure.RabbitConnectionDetails;
+import org.springframework.boot.rabbitmq.autoconfigure.RabbitProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 
@@ -28,12 +29,13 @@ public final class DeviceConnection implements AutoCloseable {
 
     static DeviceConnection create(
         final RabbitProperties rabbitProperties,
+        final RabbitConnectionDetails.Address broker,
         final DeviceConnectionProperties properties,
         final ConnectionNameStrategy connectionNameStrategy,
         final ApplicationContext applicationContext
     ) {
         final CachingConnectionFactory connectionFactory =
-            new CachingConnectionFactory(rabbitProperties.determineHost(), rabbitProperties.determinePort());
+            new CachingConnectionFactory(broker.host(), broker.port());
         connectionFactory.setApplicationContext(applicationContext);
         connectionFactory.setVirtualHost(properties.virtualHost());
         connectionFactory.setUsername(properties.username());

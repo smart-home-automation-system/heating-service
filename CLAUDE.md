@@ -12,7 +12,8 @@ repository map and working rules come from the workspace-level context
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude implement the window hold (HAS-232), the decision of every room (HAS-352), the
 Shelly thermometers (HAS-360, HAS-364, HAS-368), the standalone radiator of sanctum (HAS-361), the stuck-open
-alert of the window sensors (HAS-350) and the stored window readings (HAS-419).
+alert of the window sensors (HAS-350), the stored window readings (HAS-419) and the cold alarm of the room openings
+(HAS-547).
 
 ## Role in the system
 
@@ -22,12 +23,13 @@ alert of the window sensors (HAS-350) and the stored window readings (HAS-419).
   sensors and, since HAS-360, the Shelly thermometers are read.
 - Publishes: plain-text notifications about silent temperature and window sensors to the headers exchange
   `notification` on the `/notification` virtual host (HAS-94), consumed by
-  `notification-service` and posted on Discord.
+  `notification-service` and posted on Discord; and since HAS-547 the JSON `HouseholdNotification` of a room opening
+  left open in the cold (`room opening open cold` / `room opening closed`) in the `household` category.
 - Is called by: `boiler-service` (`GET /home/heating/status/active`) and, through
   `api-gateway-service`, by whoever switches the heating on and off (`/home/heating`).
 - Calls: the Shelly relays on the LAN over HTTP, PostgreSQL, `database-service` (the device
   registry: opening sensors and BTHome gateways, the temperature sensors since HAS-360; the calendar of the house
-  since HAS-358) and the BTHome
+  since HAS-358), `weather-service` (`GET /home/weather/current`, the temperature outside, since HAS-547) and the BTHome
   gateways (`Shelly.GetComponents` through `ShellyRpcClient` of `shelly-client`).
 - Owns its own database, `home-automation-heating` — it got one in HAS-123 because the
   legacy database carried a `V1` migration that no longer matched; never `flyway repair`.
@@ -42,9 +44,11 @@ alert of the window sensors (HAS-350) and the stored window readings (HAS-419).
   `localhost:6005` and a dummy for the three passwords of the broker, so it starts without
   `rabbitmq-password`, `notification-rabbitmq-password` and `device-rabbitmq-password` - under
   `home` alone the start is refused without them (below).
-- Spring Boot **4.1.2** (HAS-303; 4.1.1 since HAS-151, 2026-10-03) with logbook 4.2.0; `cholewa-commons` 1.14.0,
-  `smart-home-sdk` 1.21.0 since HAS-433 (a no-op bump - the service reads the registry by `?kind=`, so the new kinds
-  of 1.20.0 do not reach it) and `shelly-client` 2.7.0 since HAS-215 (1.14.0 brought `DomainExceptionProcessor`, the
+- Spring Boot **4.2.0** since HAS-547 (4.1.2 since HAS-303, 4.1.1 since HAS-151) with logbook 4.2.0; `cholewa-commons` 2.0.0
+  with it in one change - Boot 4.2.0 moved the classic RabbitMQ support to `spring-boot-starter-rabbitmq` and
+  `org.springframework.boot.rabbitmq.autoconfigure`, and the broker of the notification and device connections is read
+  from the `RabbitConnectionDetails` bean (`getFirstAddress()`; `RabbitProperties.determineHost` / `determinePort` are
+  deprecated for removal); `smart-home-sdk` 1.28.0 since HAS-547 (the household events of a room opening) and `shelly-client` 2.7.0 since HAS-215 (1.14.0 brought `DomainExceptionProcessor`, the
   others no-op bumps; `cholewa-commons` 1.13.0 since HAS-360; 2.4.0 brought the add-on
   sensors of a Gen1 status, HAS-368); own libraries on the
   latest releases, as the org rule asks of every service task.
@@ -63,8 +67,8 @@ alert of the window sensors (HAS-350) and the stored window readings (HAS-419).
   pins it), and each task wraps its pass in `ScheduledPass.bounded` - the pass built
   anew for every run, cancelled at its `LIMIT` with a WARN, always completing:
   `SensorMonitorScheduler` (hourly cron, 15 min), `HeatingRetention` (03:35, 5 min, HAS-413), `DecisionScheduler` (every minute, 50 s - the
-  `WindowHoldScheduler` until HAS-352) and
-  `WindowSensorsRefresh` (every five minutes, 4 min). Their own `onErrorResume` with the ERROR stays
+  `WindowHoldScheduler` until HAS-352),
+  `WindowSensorsRefresh` (every five minutes, 4 min) and `RoomOpeningColdAlarm` (every minute, 50 s, HAS-547). Their own `onErrorResume` with the ERROR stays
   inside the bound. A cut window hold leaves a heater the next minute switches off; a cut refresh
   leaves the last sensors and checks the silent ones with the next read. What became concurrent
   was checked: the state the tasks share - `WindowSensors` (`AtomicReference`,
@@ -397,6 +401,34 @@ alert of the window sensors (HAS-350) and the stored window readings (HAS-419).
       sensors than the last trim (`retain`); **a registry that lists none keeps every row** - one empty answer must not
       wipe what a restart compares with. One statement per call; the load is one query - the pool of 2 holds.
     - **blinds-service gets the same change in its copy** (HAS-420) - two copies, the commons rule.
+  - **A room opening left open in the cold** (HAS-547, epic HAS-543; `RoomOpeningColdAlarm`, `RoomOpeningColdEvaluator`):
+    the cold alarm of the garage gates of gate-service (HAS-475) for the openings of the rooms of
+    `heating.window.cold-alarm.rooms` (`sanctum` - the door, registry 162, HAS-544; owner 2026-11-28). What to keep:
+    - **The evaluator is pure**, per sensor and pass: not known - nothing, the episode kept; closed - one `room opening
+      closed` of an open episode; open since another time than its episode - that episode closed first, the new opening
+      judged the next pass (two open episodes of one sensor never meet, the partial unique index of V8); open, no
+      episode - `room opening open cold` (reminder 0) once its age reaches `open-for` (PT15M) and a **fresh** temperature
+      is below `below` (15 C); an episode that holds - repeated every `repeat-every` (PT30M) up to `max-reminders` (10,
+      the bound of the reminder of the payload); the cold gone while it stays open (a fresh reading at or above the bound) -
+      ended without a word; **a temperature not known keeps a running episode as it is** (found in review: ending it on
+      one failed read made the next good one a new first alarm, texted again). No hysteresis at the bound, as in gate-service. **The age is
+      `OpenSensor.stateAt`**, as for the stuck-open alert; the episode is identified by `openSince`, which a repeated
+      "open" of the gateway does not move. Times compared as instants of the zone (the night of the clock change).
+    - **The temperature** is `GET /home/weather/current` of weather-service (`WeatherClient`, a copy of gate-service;
+      `internal.service.weather`, its own pool in `RegistryWebClientConfig`) - asked for only when a watched sensor is
+      open or an episode is open, so a quiet house makes no call; a stale, missing or failed reading is no cold (a WARN).
+    - **The episodes are `room_opening_cold_alert` (V8)**, history kept (`closed_at`), one open per sensor. A row is
+      written **only once the broker took the message** (`HouseholdNotifier` - `publishHousehold` with the correlated
+      confirms of the library, cut off after 30 s, true / false, never an error), so a broker away repeats it the next
+      pass and a plain pass writes nothing. A sensor switched off, gone from the registry or moved out of the watched
+      rooms ends its episode without a word. A failed write is a WARN - a raise repeated the next pass, accepted as in
+      gate-service.
+    - **Every minute, `ScheduledPass.bounded` at 50 s**; each sensor guarded (deferred, so a failure while its judgement
+      is built is caught too); one read of the episodes, then one write per action - it fits the pool of 2.
+    - The payload (`HouseholdNotification`): subject the registry name of the sensor, `deviceId` its registry id, `room`,
+      `openSince`, `temperature` (the alarm only), `reminder`, `occurredAt`; no `acknowledgePath`. notification-service
+      >= 0.17.0 words it (HAS-546). **Never staged through the frost protection of sanctum** - proven by a real opening
+      of the door in cold weather.
   - The Gen1 Door/Window 2 of the sauna entrance is out (owner, 2026-10-17, as in HAS-290): no
     `/events/gen1` here. The static `OpeningSensor` / `OpeningType` of `HomeConfig` are gone.
 - **The radiator of sanctum is left to its air conditioner** (HAS-388): `shelly.actor.relay.standalone` is empty in

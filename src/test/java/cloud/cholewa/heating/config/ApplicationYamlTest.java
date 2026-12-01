@@ -64,6 +64,9 @@ class ApplicationYamlTest {
                     new DeviceConnectionProperties("/device", "device", "deviceSecret", "device.prod.heating"));
                 assertThat(context.getBean(InternalServiceProperties.class).database()).isEqualTo(
                     new InternalServiceProperties.Endpoint("http://database-service:6200", Duration.ofSeconds(3), Duration.ofSeconds(5)));
+                //the temperature outside of a room opening left open in the cold (HAS-547)
+                assertThat(context.getBean(InternalServiceProperties.class).weather()).isEqualTo(
+                    new InternalServiceProperties.Endpoint("http://weather-service:6200", Duration.ofSeconds(3), Duration.ofSeconds(5)));
                 assertThat(context.getBean(WindowProperties.class))
                     .isEqualTo(new WindowProperties(Duration.ofMinutes(3), Duration.ofMinutes(30), Duration.ofHours(6)));
                 //HAS-368: the Gen1 thermometer of the sauna polled every minute
@@ -98,6 +101,8 @@ class ApplicationYamlTest {
                 assertThat(context.getBean(DeviceConnectionProperties.class).queue()).isEqualTo("device.dev.heating");
                 assertThat(context.getBean(InternalServiceProperties.class).database().url())
                     .isEqualTo("http://localhost:6005");
+                assertThat(context.getBean(InternalServiceProperties.class).weather().url())
+                    .isEqualTo("http://localhost:6010");
             });
     }
 
@@ -114,6 +119,8 @@ class ApplicationYamlTest {
                 assertThat(context.getBean(NotificationConnectionProperties.class).env()).isEqualTo("test");
                 assertThat(context.getBean(DeviceConnectionProperties.class).queue()).isEqualTo("device.test.heating");
                 assertThat(context.getBean(InternalServiceProperties.class).database().url())
+                    .isEqualTo("http://localhost:1");
+                assertThat(context.getBean(InternalServiceProperties.class).weather().url())
                     .isEqualTo("http://localhost:1");
                 //whatever the environment of the machine says
                 assertThat(environment.getProperty("database.host")).isEqualTo("localhost");
