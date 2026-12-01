@@ -127,6 +127,11 @@ internal:
       url: http://database-service:6200
       connect-timeout: 3s
       response-timeout: 5s
+    # the temperature outside, for a room opening left open in the cold (HAS-547)
+    weather:
+      url: http://weather-service:6200
+      connect-timeout: 3s
+      response-timeout: 5s
 
 heating:
   sensor-monitor:
@@ -146,6 +151,16 @@ heating:
     # a sensor read open this long without a new window value is told to the household while it holds a
     # room that would heat (HAS-350; owner: 6 h for a start); a bare number is hours, 1 h to 7 days
     stuck-open-after: PT6H
+    # a window or a door of these rooms open this long while it is colder outside than below is told to the household,
+    # repeated every repeat-every at most max-reminders times, and its closing told once (HAS-547; owner, 2026-11-28: the
+    # notification of the garage gates). Rooms by constant name; a bare number of a duration is minutes
+    cold-alarm:
+      rooms:
+        - sanctum
+      open-for: PT15M
+      below: 15
+      repeat-every: PT30M
+      max-reminders: 10
   # the Shelly thermometers that can only be polled (HAS-368): the Gen1 Shelly 1 with the temperature add-on of the
   # sauna, read this often; a bare number is seconds, 30 s to 1 h
   thermometer:
@@ -247,6 +262,8 @@ internal:
   service:
     database:
       url: http://localhost:6005
+    weather:
+      url: http://localhost:6010
 
 ---
 
@@ -284,6 +301,8 @@ device:
 internal:
   service:
     database:
+      url: http://localhost:1
+    weather:
       url: http://localhost:1
 
 shelly:

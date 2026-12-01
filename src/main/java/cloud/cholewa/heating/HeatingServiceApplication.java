@@ -1,5 +1,6 @@
 package cloud.cholewa.heating;
 
+import cloud.cholewa.heating.config.ColdAlarmProperties;
 import cloud.cholewa.heating.config.DeviceConnectionProperties;
 import cloud.cholewa.heating.config.InternalServiceProperties;
 import cloud.cholewa.heating.config.NotificationConnectionProperties;
@@ -23,6 +24,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
     DeviceConnectionProperties.class,
     InternalServiceProperties.class,
     WindowProperties.class,
+    ColdAlarmProperties.class,
     ThermometerProperties.class,
     RetentionProperties.class
 })

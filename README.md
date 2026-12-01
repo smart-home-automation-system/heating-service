@@ -117,6 +117,21 @@ below its target), the household is told once on Discord (warn) to open and clos
 gateway hears a newer value. No reminders; above the target - in summer - nothing is said. The hold itself stays
 as it is. The rows are in `opening_sensor_open_alert` (V6), so a restart repeats nothing.
 
+A window or a door **left open while it is cold outside** is told to the household (HAS-547, epic HAS-543 - the
+notification of the garage gates of `gate-service`, first for the door of sanctum). Every minute each opening sensor of
+the rooms of `heating.window.cold-alarm.rooms` (`sanctum`) is judged: open for `open-for` (**15 minutes**, counted from
+the time its gateway heard the window value, as for the stuck-open alert) while the temperature outside is below
+`below` (**15 C**) is the alarm `room opening open cold`, repeated every `repeat-every` (**30 minutes**) at most
+`max-reminders` (**10**) times; its closing is told once (`room opening closed`). The cold gone while it stays open
+ends the alarm without a word; a sensor not known does nothing; a sensor switched off, gone from the registry or moved
+out of the watched rooms ends it without a word. The temperature is the one of the weather station, from
+`GET /home/weather/current` of `weather-service`, asked for only while a watched sensor is open or an alarm runs - a
+stale, missing or failed reading is no cold. The message is the JSON `HouseholdNotification` of `smart-home-sdk` 1.28.0
+in the `household` category (subject the registry name of the sensor, its id, the room, since when it is open, the
+temperature, the reminder), worded, texted and pushed by `notification-service` >= 0.17.0. The alarms are in
+`room_opening_cold_alert` (V8), one open per sensor, written only once the broker took the message - a broker away
+repeats it the next pass, a restart repeats nothing. A bare number of a duration is minutes.
+
 The **last reading of every sensor survives a restart** (HAS-419): on 2026-11-10 a grid outage restarted the BTHome
 gateways and this service together, and the gateways brought back the "open" half of short open/close pairs with its
 old time - the "closed" a few seconds later was gone from their storage, and nothing here remembered it. Every new
@@ -128,10 +143,10 @@ and their times), an equal or newer one confirms or replaces it. Not confirmed w
 silent as before. A failed write is a WARN and never stops a read or the listener; the rows of a sensor gone from the
 registry go with the next read.
 
-The three scheduled tasks - the hourly sensor check, the window hold every minute and the read
-of the window sensors every five minutes - run on a pool of threads, and every pass ends at a
-bound of its own (15 min, 50 s and 4 min) with a WARN: one that hangs no longer stops the
-others (HAS-303).
+The scheduled tasks - the hourly sensor check, the decision of every room every minute, the read of the window sensors
+every five minutes, the cold alarm of the room openings every minute (HAS-547) and the retention at night - run on a
+pool of threads, and every pass ends at a bound of its own (15 min, 50 s, 4 min, 50 s and 5 min) with a WARN: one that
+hangs no longer stops the others (HAS-303).
 
 Every night at 03:35 of the house the room temperatures (`room_temperature`) and the changes of the heating switch
 (`heating_status`) older than `heating.retention` (**730 days**; a bare number is days, 366 to 3650) are deleted,
@@ -157,7 +172,8 @@ mvn spring-boot:run -Dspring-boot.run.profiles=local
 Needs a PostgreSQL database (R2DBC at runtime, Flyway for migrations), a RabbitMQ broker
 with the `/temperature`, `/notification` and `/device` virtual hosts, and `database-service`
 for the device registry (`internal.service.database.url`, `http://localhost:6005` in the
-`local` profile). Connection details come from the `database.*`
+`local` profile), and `weather-service` for the temperature outside (`internal.service.weather.url`,
+`http://localhost:6010` in the `local` profile; without it no cold alarm is raised). Connection details come from the `database.*`
 properties and `spring.rabbitmq.*`; in the cluster they are injected from Kubernetes
 secrets. The `local` profile points RabbitMQ at `localhost` and uses the
 `temperature.dev.heating` and `device.dev.heating` queues, and publishes its notifications with `env=dev`.
@@ -346,6 +362,7 @@ Kubernetes probes, live on the management port, not on the application one.
 | consumes | queue `temperature.prod.heating` (`temperature.dev.heating` in the `local` profile) | `/temperature` | `cloud.cholewa.home.model.TemperatureMessage` (`smart-home-sdk`) |
 | consumes | queue `device.prod.heating` (`device.dev.heating` in the `local` profile), bound with `#` to `amq.topic` | `/device` | the events of every device; only `<gateway>.status.bthomesensor:<id>` of a known window sensor is read (`{id, value, last_updated_ts}`), `<deviceId>.status.temperature:0` / `humidity:0` of a Shelly thermometer of the registry (`tC`, `rh`, HAS-360), and `<gateway>.status.bthomesensor:<id>` of the temperature or humidity of a BLU H&T (HAS-364) |
 | publishes | exchange `notification` (headers), `category=alert\|info`, `env=prod` (`dev` in the `local` profile), `level=error\|warn\|info` | `/notification` | plain text (`text/plain`, UTF-8) |
+| publishes | exchange `notification` (headers), `category=household`, `env=prod` (`dev` in the `local` profile) | `/notification` | JSON `cloud.cholewa.home.model.HouseholdNotification` (`smart-home-sdk`): `room opening open cold` / `room opening closed` (HAS-547) |
 
 Messages are produced by `amx-service`; both sides use `JacksonJsonMessageConverter`. The
 listener acknowledges manually — it returns a `Mono`, so the acknowledgement has to wait for

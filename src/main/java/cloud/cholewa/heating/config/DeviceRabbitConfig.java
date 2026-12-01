@@ -3,7 +3,8 @@ package cloud.cholewa.heating.config;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionNameStrategy;
-import org.springframework.boot.amqp.autoconfigure.RabbitProperties;
+import org.springframework.boot.rabbitmq.autoconfigure.RabbitConnectionDetails;
+import org.springframework.boot.rabbitmq.autoconfigure.RabbitProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,16 +21,18 @@ public class DeviceRabbitConfig {
     //a hundred is read
     static final int PREFETCH = 10;
 
-    //the same broker as spring.rabbitmq.*, with its connection timeout and heartbeat. Closed with
+    //the same broker as spring.rabbitmq.*, with its connection timeout and heartbeat - the host and port as Boot
+    //resolved them (RabbitConnectionDetails, Boot 4.2.0). Closed with
     //the context: Spring finds close() of an AutoCloseable bean by itself
     @Bean
     DeviceConnection deviceConnection(
         final RabbitProperties rabbitProperties,
+        final RabbitConnectionDetails connectionDetails,
         final DeviceConnectionProperties properties,
         final ConnectionNameStrategy connectionNameStrategy,
         final ApplicationContext applicationContext
     ) {
-        return DeviceConnection.create(rabbitProperties, properties, connectionNameStrategy, applicationContext);
+        return DeviceConnection.create(rabbitProperties, connectionDetails.getFirstAddress(), properties, connectionNameStrategy, applicationContext);
     }
 
     @Bean
