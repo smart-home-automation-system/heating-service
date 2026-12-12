@@ -1,5 +1,7 @@
 package cloud.cholewa.heating.thermometer;
 
+import cloud.cholewa.heating.model.Home;
+import cloud.cholewa.heating.model.Room;
 import cloud.cholewa.heating.registry.DeviceRegistryClient;
 import cloud.cholewa.home.model.BthomeBinding;
 import cloud.cholewa.home.model.RoomName;
@@ -11,11 +13,13 @@ import org.springframework.stereotype.Component;
 import reactor.core.publisher.Mono;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,8 +30,9 @@ import java.util.stream.Collectors;
 //- A Wi-Fi thermometer (HAS-360) has a Shelly binding with its MQTT id - the Plus H&T of sanctum.
 //- A BLU H&T (HAS-364) has the bthome binding, its Bluetooth address: it is read through the gateway that hears it
 //  (BluThermometers) - the bathrooms.
-//- A Gen1 thermometer (HAS-368) has a Shelly binding of generation 1 with its address - the Shelly 1 with the
-//  temperature add-on of the sauna: it can only be polled (Gen1Thermometers).
+//- A thermometer of a room this service does not have (HAS-601: the probe of the sauna, registry 138, read by
+//  sauna-service since HAS-592) is ignored - never read, never stored; the INFO of a change of the thermometers names
+//  it, so it is told once at the start and again only when the registry changes.
 //- A room with an Eaton room sensor keeps the Eaton reading (one reading a room, the stored history stays one
 //  series) - a switched-off Eaton sensor too, amx-service publishes it all the same. Its Wi-Fi thermometer is not
 //  read at all; its BLU thermometer is mapped (the log shows it), its readings are dropped (accept).
@@ -38,28 +43,24 @@ import java.util.stream.Collectors;
 public class Thermometers {
 
     private final DeviceRegistryClient deviceRegistryClient;
+    private final Home home;
     private final AtomicReference<Known> known = new AtomicReference<>(Known.NONE);
     //when the reading last taken into each room was measured: an older or the same one is not taken again
     private final Map<RoomName, LocalDateTime> lastTaken = new ConcurrentHashMap<>();
 
     /**
      * The thermometers of the registry: the Wi-Fi ones by their MQTT id (the rooms without an Eaton sensor only),
-     * the BLU ones by their address in lower case (every room), the Gen1 ones by their address (the rooms without an
-     * Eaton sensor only) and the rooms that keep their Eaton sensor.
+     * the BLU ones by their address in lower case (every room), the rooms that keep their Eaton sensor, and the
+     * switched-on Shelly thermometers of the rooms this service does not have, ignored - by their registry id.
      */
-    record Known(Map<String, RoomName> wifi, Map<String, RoomName> blu, Map<String, RoomName> gen1,
-                 Set<RoomName> eatonRooms) {
-        static final Known NONE = new Known(Map.of(), Map.of(), Map.of(), Set.of());
+    record Known(Map<String, RoomName> wifi, Map<String, RoomName> blu, Set<RoomName> eatonRooms,
+                 Map<Long, RoomName> ignored) {
+        static final Known NONE = new Known(Map.of(), Map.of(), Set.of(), Map.of());
     }
 
     //the room of the Wi-Fi thermometer with this MQTT id, when it is one this service reads
     public Optional<RoomName> roomOf(final String deviceId) {
         return Optional.ofNullable(deviceId).map(id -> known.get().wifi().get(id));
-    }
-
-    //the Gen1 thermometers to poll, by their address (HAS-368)
-    public Map<String, RoomName> gen1() {
-        return known.get().gen1();
     }
 
     //the room of the BLU thermometer with this Bluetooth address
@@ -97,12 +98,13 @@ public class Thermometers {
 
     public Mono<Void> refresh() {
         return Mono.defer(deviceRegistryClient::getTemperatureSensors)
-            .map(Thermometers::read)
+            .map(sensors -> read(sensors, rooms()))
             .doOnNext(read -> {
                 final Known before = known.getAndSet(read);
                 if (!before.equals(read)) {
-                    log.info("Shelly thermometers read: Wi-Fi {}, BLU {}, Gen1 {}; rooms on their Eaton sensor: {}",
-                        read.wifi(), read.blu(), read.gen1(), read.eatonRooms());
+                    log.info("Shelly thermometers read: Wi-Fi {}, BLU {}; rooms on their Eaton sensor: {}; ignored, "
+                        + "of rooms this service does not have: {}", read.wifi(), read.blu(), read.eatonRooms(),
+                        read.ignored());
                 }
             })
             .then()
@@ -110,13 +112,24 @@ public class Thermometers {
                 "The thermometers could not be read from the registry, the last ones stay: {}", failure.toString())));
     }
 
-    static Known read(final List<SmartDevice> sensors) {
+    private Set<RoomName> rooms() {
+        return home.rooms().stream().map(Room::getName).collect(Collectors.toUnmodifiableSet());
+    }
+
+    static Known read(final List<SmartDevice> sensors, final Set<RoomName> rooms) {
         final Set<RoomName> eatonRooms = sensors.stream()
             .filter(device -> device.getEaton() != null && device.getRoom() != null)
             .map(SmartDevice::getRoom)
             .collect(Collectors.toUnmodifiableSet());
-        final List<SmartDevice> shelly = sensors.stream()
+        final List<SmartDevice> enabled = sensors.stream()
+            .filter(device -> device.getEaton() == null)
             .filter(device -> Boolean.TRUE.equals(device.getEnabled()) && device.getRoom() != null)
+            .toList();
+        final Map<Long, RoomName> ignored = enabled.stream()
+            .filter(device -> device.getId() != null && !rooms.contains(device.getRoom()))
+            .collect(Collectors.toMap(SmartDevice::getId, SmartDevice::getRoom, (one, other) -> one, TreeMap::new));
+        final List<SmartDevice> shelly = enabled.stream()
+            .filter(device -> rooms.contains(device.getRoom()))
             .toList();
         final Map<String, RoomName> wifi = shelly.stream()
             .filter(device -> !eatonRooms.contains(device.getRoom()))
@@ -127,14 +140,6 @@ public class Thermometers {
             .filter(device -> Optional.ofNullable(device.getBthome()).map(BthomeBinding::getAddress).isPresent())
             .collect(Collectors.toUnmodifiableMap(device -> device.getBthome().getAddress().toLowerCase(Locale.ROOT),
                 SmartDevice::getRoom, (one, other) -> one));
-        final Map<String, RoomName> gen1 = shelly.stream()
-            .filter(device -> !eatonRooms.contains(device.getRoom()))
-            .filter(device -> Optional.ofNullable(device.getShelly())
-                .filter(binding -> Integer.valueOf(1).equals(binding.getGeneration()))
-                .map(ShellyBinding::getAddress)
-                .isPresent())
-            .collect(Collectors.toUnmodifiableMap(device -> device.getShelly().getAddress(), SmartDevice::getRoom,
-                (one, other) -> one));
-        return new Known(wifi, blu, gen1, eatonRooms);
+        return new Known(wifi, blu, eatonRooms, Collections.unmodifiableMap(ignored));
     }
 }

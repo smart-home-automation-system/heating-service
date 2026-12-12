@@ -1,5 +1,8 @@
 package cloud.cholewa.heating.thermometer;
 
+import cloud.cholewa.heating.model.Home;
+import cloud.cholewa.heating.model.Room;
+import cloud.cholewa.heating.model.Temperature;
 import cloud.cholewa.heating.registry.DeviceRegistryClient;
 import cloud.cholewa.heating.registry.RegistryCallException;
 import cloud.cholewa.home.model.BthomeBinding;
@@ -10,25 +13,37 @@ import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.home.model.ShellyBinding;
 import cloud.cholewa.home.model.SmartDevice;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 //which Shelly thermometers of the registry are read: the Wi-Fi ones by their deviceId (HAS-360) and the BLU ones by
-//their address (HAS-364); a room with an Eaton room sensor keeps it, and of two thermometers the newer reading counts
+//their address (HAS-364); a room with an Eaton room sensor keeps it, and of two thermometers the newer reading counts;
+//a thermometer of a room the service does not have - the probe of the sauna since HAS-601 - is ignored
+@ExtendWith(OutputCaptureExtension.class)
 class ThermometersTest {
 
     private static final String SANCTUM_HT = "shellyplusht-b0b21c138428";
 
     private final DeviceRegistryClient registry = mock(DeviceRegistryClient.class);
-    private final Thermometers thermometers = new Thermometers(registry);
+    //the rooms of the house that matter here; the sauna is not one of them since HAS-601
+    private static final Set<RoomName> ROOMS = Set.of(RoomName.CINEMA, RoomName.SANCTUM, RoomName.BATHROOM_UP,
+        RoomName.BATHROOM_DOWN, RoomName.GARDEN);
+    private final Thermometers thermometers = new Thermometers(registry, new Home(ROOMS.stream()
+        .map(name -> Room.builder().name(name).temperature(Temperature.builder().build()).build())
+        .toList()));
 
     private static final String BATH_UP = "38:39:8f:86:5f:bf";
     private static final String BATH_DOWN = "7c:c6:b6:2b:0d:e0";
@@ -65,50 +80,67 @@ class ThermometersTest {
     @Test
     void should_never_read_a_shelly_thermometer_of_a_room_with_an_eaton_sensor() {
         assertThat(Thermometers.read(List.of(eaton(10, RoomName.CINEMA, 54),
-            shelly(120, RoomName.CINEMA, "shellyplusht-c0c0c0c0c0c0"))).wifi()).isEmpty();
+            shelly(120, RoomName.CINEMA, "shellyplusht-c0c0c0c0c0c0")), ROOMS).wifi()).isEmpty();
     }
 
     //amx-service publishes a switched-off Eaton sensor all the same: its room stays Eaton
     @Test
     void should_never_read_a_shelly_thermometer_of_a_room_with_a_switched_off_eaton_sensor() {
         assertThat(Thermometers.read(List.of(eaton(10, RoomName.CINEMA, 54).enabled(false),
-            shelly(120, RoomName.CINEMA, "shellyplusht-c0c0c0c0c0c0"))).wifi()).isEmpty();
+            shelly(120, RoomName.CINEMA, "shellyplusht-c0c0c0c0c0c0")), ROOMS).wifi()).isEmpty();
     }
 
     @Test
     void should_skip_a_switched_off_thermometer() {
         final Thermometers.Known read = Thermometers.read(List.of(shelly(104, RoomName.SANCTUM, SANCTUM_HT).enabled(false),
-            blu(136, RoomName.BATHROOM_UP, BATH_UP).enabled(false)));
+            blu(136, RoomName.BATHROOM_UP, BATH_UP).enabled(false)), ROOMS);
 
         assertThat(read.wifi()).isEmpty();
         assertThat(read.blu()).isEmpty();
     }
 
-    //HAS-368: a Gen1 thermometer by its address - a Shelly binding of generation 1, which has no MQTT id
+    //HAS-601: the probe of the sauna (registry 138, a Gen1 binding) stays in the registry for sauna-service, and the sauna
+    //is no room of this service - a thermometer of such a room is never read, whatever its binding
     @Test
-    void should_read_a_gen1_thermometer_by_its_address() {
-        final SmartDevice sauna = new SmartDevice(150L).name("Sauna temperature").room(RoomName.SAUNA)
+    void should_ignore_a_thermometer_of_a_room_the_service_does_not_have() {
+        final SmartDevice probe = new SmartDevice(138L).name("Sauna temperature").room(RoomName.SAUNA)
             .kind(DeviceKind.TEMPERATURE_SENSOR).enabled(true)
             .shelly(new ShellyBinding().address("192.0.2.42").generation(1));
-        final SmartDevice cinema = new SmartDevice(151L).name("Temperature").room(RoomName.CINEMA)
-            .kind(DeviceKind.TEMPERATURE_SENSOR).enabled(true)
-            .shelly(new ShellyBinding().address("192.0.2.43").generation(1));
+        final SmartDevice wifi = shelly(150, RoomName.SAUNA, "shellyplusht-5a5a5a5a5a5a");
+        final SmartDevice blu = blu(151, RoomName.SAUNA, "7c:c6:b6:5a:5a:5a");
 
-        final Thermometers.Known read = Thermometers.read(List.of(sauna, cinema, eaton(10, RoomName.CINEMA, 54),
-            shelly(104, RoomName.SANCTUM, SANCTUM_HT)));
+        final Thermometers.Known read = Thermometers.read(List.of(probe, wifi, blu,
+            shelly(104, RoomName.SANCTUM, SANCTUM_HT)), ROOMS);
 
-        assertThat(read.gen1()).containsExactly(Map.entry("192.0.2.42", RoomName.SAUNA));
-        assertThat(read.wifi()).containsOnlyKeys(SANCTUM_HT);
+        assertThat(read.wifi()).containsExactly(Map.entry(SANCTUM_HT, RoomName.SANCTUM));
+        assertThat(read.blu()).isEmpty();
+        assertThat(read.ignored()).containsExactly(Map.entry(138L, RoomName.SAUNA), Map.entry(150L, RoomName.SAUNA),
+            Map.entry(151L, RoomName.SAUNA));
     }
 
+    //a switched-off thermometer, or an Eaton room sensor of a room the service does not have, is not worth a word
     @Test
-    void should_skip_a_switched_off_gen1_thermometer_or_one_without_an_address() {
-        final SmartDevice off = new SmartDevice(150L).room(RoomName.SAUNA).kind(DeviceKind.TEMPERATURE_SENSOR)
-            .enabled(false).shelly(new ShellyBinding().address("192.0.2.42").generation(1));
-        final SmartDevice noAddress = new SmartDevice(152L).room(RoomName.GARDEN).kind(DeviceKind.TEMPERATURE_SENSOR)
-            .enabled(true).shelly(new ShellyBinding().generation(1));
+    void should_not_name_a_switched_off_thermometer_or_an_eaton_sensor_as_ignored() {
+        final SmartDevice off = shelly(150, RoomName.SAUNA, "shellyplusht-5a5a5a5a5a5a").enabled(false);
 
-        assertThat(Thermometers.read(List.of(off, noAddress)).gen1()).isEmpty();
+        assertThat(Thermometers.read(List.of(off, eaton(20, RoomName.SAUNA, 60)), ROOMS).ignored()).isEmpty();
+    }
+
+    //one INFO at the start names the ignored probe, and the next reads of the same registry say nothing
+    @Test
+    void should_tell_an_ignored_thermometer_once(final CapturedOutput output) {
+        final SmartDevice probe = new SmartDevice(138L).name("Sauna temperature").room(RoomName.SAUNA)
+            .kind(DeviceKind.TEMPERATURE_SENSOR).enabled(true)
+            .shelly(new ShellyBinding().address("192.0.2.42").generation(1));
+        when(registry.getTemperatureSensors()).thenReturn(Mono.just(List.of(probe)));
+
+        thermometers.refresh().as(StepVerifier::create).verifyComplete();
+        thermometers.refresh().as(StepVerifier::create).verifyComplete();
+
+        assertThat(Stream.of(output.getOut().split("\\R"))
+            .filter(line -> line.contains("ignored, of rooms this service does not have: {138=sauna}")))
+            .singleElement()
+            .satisfies(line -> assertThat(line).contains("INFO"));
     }
 
     //HAS-364: a BLU H&T by its address in lower case, in any room - mapped in an Eaton room too, where accept drops it
@@ -154,7 +186,7 @@ class ThermometersTest {
     @Test
     void should_read_both_thermometers_of_one_room() {
         assertThat(Thermometers.read(List.of(shelly(140, RoomName.SANCTUM, "shellyplusht-later"),
-            shelly(104, RoomName.SANCTUM, SANCTUM_HT))).wifi()).containsOnlyKeys(SANCTUM_HT, "shellyplusht-later");
+            shelly(104, RoomName.SANCTUM, SANCTUM_HT)), ROOMS).wifi()).containsOnlyKeys(SANCTUM_HT, "shellyplusht-later");
     }
 
     //after a start the reading the room holds (the last stored one, seeded) counts until a reading is taken: the gateway

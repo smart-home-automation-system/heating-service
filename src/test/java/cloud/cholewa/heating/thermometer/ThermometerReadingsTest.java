@@ -54,12 +54,13 @@ class ThermometerReadingsTest {
 
     private final DeviceRegistryClient registry = mock(DeviceRegistryClient.class);
     private final TemperatureService temperatureService = mock(TemperatureService.class);
-    private final Thermometers thermometers = new Thermometers(registry);
-    private final BluThermometers bluThermometers = new BluThermometers(thermometers, JsonMapper.builder().build());
     private final Room bathroomUp = room(RoomName.BATHROOM_UP);
     private final Room bathroomDown = room(RoomName.BATHROOM_DOWN);
+    private final Home home = new Home(List.of(bathroomUp, bathroomDown));
+    private final Thermometers thermometers = new Thermometers(registry, home);
+    private final BluThermometers bluThermometers = new BluThermometers(thermometers, JsonMapper.builder().build());
     private final ThermometerReadings sut = new ThermometerReadings(thermometers, bluThermometers, temperatureService,
-        new Home(List.of(bathroomUp, bathroomDown)), CLOCK);
+        home, CLOCK);
 
     @BeforeEach
     void setUp() {

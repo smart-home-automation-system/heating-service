@@ -69,9 +69,8 @@ class ApplicationYamlTest {
                     new InternalServiceProperties.Endpoint("http://weather-service:6200", Duration.ofSeconds(3), Duration.ofSeconds(5)));
                 assertThat(context.getBean(WindowProperties.class))
                     .isEqualTo(new WindowProperties(Duration.ofMinutes(3), Duration.ofMinutes(30), Duration.ofHours(6)));
-                //HAS-368: the Gen1 thermometer of the sauna polled every minute
-                assertThat(context.getBean(ThermometerProperties.class))
-                    .isEqualTo(new ThermometerProperties(Duration.ofMinutes(1)));
+                //HAS-601: the sauna left the service - its Gen1 probe is no longer polled
+                assertThat(environment.getProperty("heating.thermometer.gen1-poll")).isNull();
 
                 //the relays of the house, not the dead address of the test document
                 assertThat(environment.getProperty("shelly.actor.port")).isEqualTo("80");
@@ -142,7 +141,6 @@ class ApplicationYamlTest {
         DeviceConnectionProperties.class,
         InternalServiceProperties.class,
         WindowProperties.class,
-        ThermometerProperties.class,
         RelayConfig.class
     })
     static class Properties {

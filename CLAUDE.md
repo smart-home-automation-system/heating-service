@@ -12,8 +12,8 @@ repository map and working rules come from the workspace-level context
 repository themselves; Claude's default role here is analysis, code review and security
 review - the owner had Claude implement the window hold (HAS-232), the decision of every room (HAS-352), the
 Shelly thermometers (HAS-360, HAS-364, HAS-368), the standalone radiator of sanctum (HAS-361), the stuck-open
-alert of the window sensors (HAS-350), the stored window readings (HAS-419) and the cold alarm of the room openings
-(HAS-547).
+alert of the window sensors (HAS-350), the stored window readings (HAS-419), the cold alarm of the room openings
+(HAS-547) and the leave of the sauna (HAS-601).
 
 ## Role in the system
 
@@ -48,10 +48,10 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419) and 
   with it in one change - Boot 4.2.0 moved the classic RabbitMQ support to `spring-boot-starter-rabbitmq` and
   `org.springframework.boot.rabbitmq.autoconfigure`, and the broker of the notification and device connections is read
   from the `RabbitConnectionDetails` bean (`getFirstAddress()`; `RabbitProperties.determineHost` / `determinePort` are
-  deprecated for removal); `smart-home-sdk` 1.28.0 since HAS-547 (the household events of a room opening) and `shelly-client` 2.7.0 since HAS-215 (1.14.0 brought `DomainExceptionProcessor`, the
-  others no-op bumps; `cholewa-commons` 1.13.0 since HAS-360; 2.4.0 brought the add-on
-  sensors of a Gen1 status, HAS-368); own libraries on the
-  latest releases, as the org rule asks of every service task.
+  deprecated for removal); `smart-home-sdk` 1.31.0 and `shelly-client` 2.9.0 since HAS-601
+  (no-op bumps; SDK 1.28.0 of HAS-547 brought the household events of a room opening, 1.14.0 `DomainExceptionProcessor`;
+  shelly-client 2.4.0 the add-on sensors of a Gen1 status, HAS-368); own libraries on the latest releases, as the org rule
+  asks of every service task.
 - **Imports, never a fully qualified class name in code** (owner, 2026-11-12; HAS-433 removed the last ones): a class
   of another package is imported, also in tests - no `java.util.Map.entry(...)`, `org.assertj.core.api.Assertions.assertThat`
   or `@org.junit.jupiter.api.BeforeEach` inline; a MapStruct `expression` names its classes through
@@ -368,8 +368,8 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419) and 
     gateway stands for a newer value (closed, or an open heard after `state_updated_at`), silently for a sensor
     switched off, gone or in an unheated room; not known keeps it (the silent alert tells that). A room warmed above
     its target keeps its row quietly. blinds-service keeps its copy of `WindowSensors` without it - one message, not two.
-    Rehearsed (2026-11-04) in a Docker network `--internal`: a run outside the cluster polls the Gen1 thermometer of
-    the sauna on the LAN and could switch a real relay - the isolated network keeps every device out of reach.
+    Rehearsed (2026-11-04) in a Docker network `--internal`: a run outside the cluster could switch a real relay on
+    the LAN - the isolated network keeps every device out of reach.
   - **The third connection** (`DeviceRabbitConfig`): `DeviceConnection` builds the factory to
     `/device` (user `device`, `device-rabbitmq-password`) by hand and keeps it - a copy of the
     setup of `NotificationConnection` without confirms - and the listener has its own container
@@ -429,8 +429,8 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419) and 
       `openSince`, `temperature` (the alarm only), `reminder`, `occurredAt`; no `acknowledgePath`. notification-service
       >= 0.17.0 words it (HAS-546). **Never staged through the frost protection of sanctum** - proven by a real opening
       of the door in cold weather.
-  - The Gen1 Door/Window 2 of the sauna entrance is out (owner, 2026-10-17, as in HAS-290): no
-    `/events/gen1` here. The static `OpeningSensor` / `OpeningType` of `HomeConfig` are gone.
+  - No `/events/gen1` here (the Gen1 door sensor of the sauna building is sauna-service's since HAS-605). The static
+    `OpeningSensor` / `OpeningType` of `HomeConfig` are gone.
 - **The radiator of sanctum is left to its air conditioner** (HAS-388): `shelly.actor.relay.standalone` is empty in
   `home`, and `shelly.actor.relay.schedule-only` names sanctum. `RelayConfig` has three questions since: `drives` (a
   relay or a standalone radiator - what the decision switches), `keepsSchedules` (driven, or schedule-only - what
@@ -485,21 +485,19 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419) and 
     within five minutes. Humidity: `Humidity.updateIfNewer`.
   - **A room on its Eaton sensor** logs the BLU temperature at INFO ("not taken: the room keeps its Eaton
     sensor") - every five minutes per bathroom until HAS-365 removes the Eaton sensors 8 / 11.
-- **A Gen1 thermometer is polled** (HAS-368; the Shelly 1 with the temperature add-on of the sauna, 10.78.30.42).
-  What to keep:
-  - **Known by its Shelly binding of generation 1 and its address** (`Thermometers.Known.gen1`, address -> room, the
-    rooms without an Eaton sensor only), read with the others every five minutes; a Gen1 binding has no `deviceId`,
-    so 1.18.0 ignored one and the registry entry could precede the deploy.
-  - `Gen1Thermometers` reads `/status` through the one `ShellyGen1Client` of the service (`standaloneHeaterClient`,
-    the timeouts of the Pro 4 calls) every `heating.thermometer.gen1-poll` (PT1M; seconds, 30 s - 1 h,
-    `ThermometerPropertiesTest`), bounded at 25 s - below the shortest poll. Sensor 0 of `ext_temperature` goes to
-    `ThermometerReadings.temperature` as a reading of now - the Eaton rule and the newer-wins rule of `accept` hold;
-    **the same value only every `REPEAT_AFTER` (10 min)**, a change at once: a poll a minute would otherwise store 1440
-    rows a day (the history buckets are 20 min at least, the silence check 24 h). `ext_humidity` sensor 0 when there
-    is a DHT22.
-  - One device after the other, each with its own `onErrorResume`: no answer or no temperature is a failed read - a
-    WARN at most once an hour per device, an INFO on its return; the last reading of the room holds, and the 24 h
-    silence check covers a dead device.
+- **The sauna is no room of this service** (HAS-601, epic HAS-588; owner 2026-12-07: the sauna never had anything to do
+  with the heating). sauna-service reads the probe of its cabin (registry 138, the Shelly 1 with the temperature add-on)
+  since HAS-592; here the room `sauna` left `HomeConfig`, and with it `Gen1Thermometers` and
+  `heating.thermometer.gen1-poll` (HAS-368, the only Gen1 thermometer) and the sauna of the silence check. What to keep:
+  - **`GET /rooms` lists 14 rooms; `/rooms/sauna` and its temperature history are a 404 `NOT_FOUND_ROOM`** - the
+    dashboard reads the sauna from sauna-service since HAS-599, aircon-service reads the rooms as text and has no unit
+    there. `HomeConfigTest` pins the list.
+  - **A thermometer of a room the service does not have is ignored** (`Thermometers.Known.ignored`, by registry id):
+    never mapped, so never read and never stored, whatever its binding - named in the INFO of a change of the
+    thermometers, so once at the start and again only when the registry changes (`ThermometersTest`). An Eaton room
+    sensor or a switched-off device is not named. Device 138 stays in the registry for sauna-service.
+  - **The stored rows of the sauna in `room_temperature` stay** - no migration, no delete; the nightly retention
+    (730 days) takes them like any other. A `temperature_sensor_alert` row of the sauna would no longer be read.
 - **Every room is decided every minute and on the switch** (HAS-352, `HomeService.decideRooms`). A room
   was decided only when its reading came (about every 10 minutes): on 2026-10-30 two rooms started nine
   minutes after the switch, a switched-off house kept its relays on, and a schedule boundary waited for the
