@@ -139,7 +139,7 @@ heating:
     # a bare number is hours
     stale-after: 24h
     reminder-interval: 24h
-    # rooms whose sensor is not reported, e.g. one taken out of service: [sauna, garden]
+    # rooms whose sensor is not reported, e.g. one taken out of service: [garden]
     muted-rooms: []
   # the window and door sensors of the rooms (HAS-232); a bare number is minutes
   window:
@@ -161,10 +161,6 @@ heating:
       below: 15
       repeat-every: PT30M
       max-reminders: 10
-  # the Shelly thermometers that can only be polled (HAS-368): the Gen1 Shelly 1 with the temperature add-on of the
-  # sauna, read this often; a bare number is seconds, 30 s to 1 h
-  thermometer:
-    gen1-poll: PT1M
   # the room temperatures and the changes of the house switch older than this are deleted every night at 03:35
   # (HAS-413), never the latest change of the switch; a bare number is days, 366 to 3650
   retention: 730d

@@ -47,11 +47,8 @@ bathrooms, the `bthome` binding): its temperature and humidity components found 
 read, their values taken from that read (the first reading after a start) and from the `bthomesensor` status topics,
 each dated when the gateway heard it - a value not heard for 30 minutes is not taken. A room with an Eaton room
 sensor keeps the Eaton reading (a BLU reading there is logged, not taken); of two thermometers in a room the newer
-reading counts. Since HAS-368 a **Gen1 thermometer** too - a Shelly 1 with the temperature add-on (the sauna, a Shelly
-binding of generation 1 with its address): it can only be polled, so its `/status` is read every
-`heating.thermometer.gen1-poll` (PT1M; a bare number is seconds, 30 s - 1 h) and sensor 0 of `ext_temperature` is a
-reading of the room of now - the same value again every 10 minutes at most, a change at once; `ext_humidity` with a
-DHT22. A device that does not answer is a WARN at most once an hour, and the last reading holds.
+reading counts. A thermometer of a room this service does not have is ignored - never read, never stored - and named
+once at INFO when the thermometers are read from the registry (HAS-601).
 
 **The radiator of sanctum is a standalone heater** (HAS-361): a Shelly Plug S Gen1 of its own
 (`shelly.actor.relay.standalone.sanctum`), not a relay of a Pro 4. It follows its schedules and the house switch like
@@ -391,7 +388,7 @@ the recovery. A notification counts as sent only when the broker has confirmed i
 not returned it as unroutable; until then the sensor state is not updated and the next check
 tries again. The check is configured under `heating.sensor-monitor` (`cron`, `stale-after`,
 `reminder-interval` — a bare number is hours, the minimum is one hour — and `muted-rooms`,
-a list of room names such as `[sauna, living-room]`).
+a list of room names such as `[garden, living-room]`).
 
 The events of the devices are consumed over a third connection, to `/device`, with a listener
 container of its own (manual acknowledgement, prefetch 10). All connections are named after the

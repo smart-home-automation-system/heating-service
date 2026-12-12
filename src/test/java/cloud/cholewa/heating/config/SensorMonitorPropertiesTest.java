@@ -63,9 +63,9 @@ class SensorMonitorPropertiesTest {
     @Test
     void should_read_muted_rooms_by_enum_name() {
         contextRunner
-            .withPropertyValues("heating.sensor-monitor.muted-rooms=sauna,living-room")
+            .withPropertyValues("heating.sensor-monitor.muted-rooms=garden,living-room")
             .run(context -> assertThat(context.getBean(SensorMonitorProperties.class).mutedRooms())
-                .containsExactlyInAnyOrder(RoomName.SAUNA, RoomName.LIVING_ROOM));
+                .containsExactlyInAnyOrder(RoomName.GARDEN, RoomName.LIVING_ROOM));
     }
 
     //a typo must not silently leave the room watched

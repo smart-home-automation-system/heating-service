@@ -175,7 +175,7 @@ class SensorMonitorServiceTest {
     @Test
     void should_skip_muted_sensor_even_when_stale() {
         when(temperatureSensorService.queryReadableSensors()).thenReturn(Flux.just(
-            new TemperatureSensorReply(RoomName.SAUNA, LAST_READING, true, true)));
+            new TemperatureSensorReply(RoomName.GARDEN, LAST_READING, true, true)));
         when(alertRepository.findAll()).thenReturn(Flux.empty());
 
         sut.checkSensors().as(StepVerifier::create).verifyComplete();
@@ -187,10 +187,10 @@ class SensorMonitorServiceTest {
     @Test
     void should_forget_alert_of_muted_sensor_without_any_notification() {
         final TemperatureSensorAlertEntity alert =
-            new TemperatureSensorAlertEntity(9L, "sauna", NOW.minusDays(30), NOW.minusHours(5));
+            new TemperatureSensorAlertEntity(9L, "garden", NOW.minusDays(30), NOW.minusHours(5));
 
         when(temperatureSensorService.queryReadableSensors()).thenReturn(Flux.just(
-            new TemperatureSensorReply(RoomName.SAUNA, LAST_READING, false, true)));
+            new TemperatureSensorReply(RoomName.GARDEN, LAST_READING, false, true)));
         when(alertRepository.findAll()).thenReturn(Flux.just(alert));
         when(alertRepository.delete(alert)).thenReturn(Mono.empty());
 

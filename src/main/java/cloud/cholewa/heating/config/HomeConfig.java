@@ -14,7 +14,8 @@ import org.springframework.context.annotation.Configuration;
 import java.util.List;
 
 //The rooms and their heaters. The schedules of the heaters are stored in heating_schedule since HAS-355
-//(HeatingScheduleService) - a change of an hour is no longer a release
+//(HeatingScheduleService) - a change of an hour is no longer a release. The sauna is not a room of this service since
+//HAS-601: it never had a heater, and sauna-service reads its probe (HAS-592)
 @Configuration
 public class HomeConfig {
 
@@ -38,12 +39,11 @@ public class HomeConfig {
         final Room entrance,
         final Room garage,
         final Room sanctum,
-        final Room sauna,
         final Room garden
     ) {
         return List.of(
             office, tobi, livia, bedroom, wardrobe, bathroomUp, loft,
-            livingRoom, cinema, bathroomDown, entrance, garage, sanctum, sauna, garden
+            livingRoom, cinema, bathroomDown, entrance, garage, sanctum, garden
         );
     }
 
@@ -187,15 +187,6 @@ public class HomeConfig {
             .temperature(Temperature.builder().build())
             .humidity(new Humidity())
             .heaterActor(HeaterActor.builder().type(HeaterType.RADIATOR).build())
-            .build();
-    }
-
-    @Bean
-    Room sauna() {
-        return Room.builder()
-            .name(RoomName.SAUNA)
-            .temperature(Temperature.builder().build())
-            .humidity(new Humidity())
             .build();
     }
 
