@@ -384,7 +384,7 @@ public class WindowSensors {
         if (!isKnown(reading, now)) {
             return new RoomOpening(sensor.id(), sensor.name(), WindowState.UNKNOWN, null);
         }
-        if (reading.open()) {
+        if (Boolean.TRUE.equals(reading.open())) {
             return new RoomOpening(sensor.id(), sensor.name(), WindowState.OPEN, reading.openSince());
         }
         final LocalDateTime closedSince = reading.updatedAt() == null ? null : stateAt(reading, now);
