@@ -49,7 +49,7 @@ class StuckOpenMonitorTest {
     private static final Set<RoomName> HEATED = Set.of(RoomName.OFFICE, RoomName.BEDROOM);
     private static final WindowSensors.OpenSensor OFFICE_DOOR =
         new WindowSensors.OpenSensor(61, "Office door", RoomName.OFFICE, OPENED, OPENED);
-    private static final RoomWindow HELD = new RoomWindow(WindowState.OPEN, OPENED, true);
+    private static final RoomWindow HELD = new RoomWindow(WindowState.OPEN, OPENED, true, List.of());
     private static final String STUCK_MESSAGE = "Window sensor Office door in room office has read open since "
         + "2026-10-25 16:52 without a change; the heating of the room is held. If it is closed, open and close it once "
         + "- a lost 'closed' packet";
@@ -165,7 +165,7 @@ class StuckOpenMonitorTest {
     @Test
     void should_say_nothing_while_the_room_is_not_held() {
         open(OFFICE_DOOR);
-        when(windowSensors.windowOf(RoomName.OFFICE, NOW)).thenReturn(new RoomWindow(WindowState.OPEN, OPENED, false));
+        when(windowSensors.windowOf(RoomName.OFFICE, NOW)).thenReturn(new RoomWindow(WindowState.OPEN, OPENED, false, List.of()));
         when(alertRepository.findAll()).thenReturn(Flux.empty());
 
         check();

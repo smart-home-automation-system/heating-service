@@ -46,10 +46,30 @@ public record RoomReply(
      * {@code state} is open.<br>
      * {@code hold} - whether the heating of the room is held now: one has stood open for
      * {@code heating.window.hold-after} (three minutes). The heaters follow within the minute (HAS-352):
-     * {@code working} of a heater says what the relay last did.
+     * {@code working} of a heater says what the relay last did.<br>
+     * {@code openings} - every opening sensor of the room the three above were judged by (HAS-637), by its
+     * registry id; left out for a room without one.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Window(WindowState state, LocalDateTime openSince, boolean hold) {
+    public record Window(
+        WindowState state,
+        LocalDateTime openSince,
+        boolean hold,
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Opening> openings
+    ) {
+    }
+
+    /**
+     * One window or door sensor of the room, a switched-off one left out. weather-service names the open windows
+     * by it when it rains, so the fields are wire contract (HAS-637).<br>
+     * {@code deviceId}, {@code name} - the registry id and name of the sensor.<br>
+     * {@code state} - {@code open}, {@code closed}, or {@code unknown}: it never reported, its gateway has been
+     * silent for too long, or no gateway has confirmed its state since the start.<br>
+     * {@code since} - for an open one since when it is open; for a closed one when its gateway last heard
+     * "closed", which a repeated "closed" moves. Left out while unknown, and for a closed one without a time.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Opening(long deviceId, String name, WindowState state, LocalDateTime since) {
     }
 
     /**

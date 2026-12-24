@@ -115,6 +115,8 @@ class WindowSensorsTest {
 
         assertThat(sut.valueOf(67, START.plusMinutes(10))).contains(new WindowSensors.WindowValue(false, START.plusSeconds(2)));
         assertThat(sut.windowOf(RoomName.LIVING_ROOM).state()).isNotEqualTo(WindowState.OPEN);
+        assertThat(sut.windowOf(RoomName.LIVING_ROOM).openings())
+            .contains(new RoomOpening(67, "Living room window", WindowState.CLOSED, START.plusSeconds(2)));
         assertThat(output.getOut()).containsOnlyOnce(
             "Window sensor 67 (Living room window): gateway " + TREADMILL + " gave open heard at " + START
                 + ", older than the kept closed heard at " + START.plusSeconds(2) + " - the kept one stays");
@@ -227,10 +229,10 @@ class WindowSensorsTest {
     void should_close_a_room_only_when_every_window_and_door_is_closed() {
         gateway("10.0.0.36", window(202, WINDOW, false, START_TS), window(206, DOOR, false, START_TS));
         refresh();
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.CLOSED, null, false));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.CLOSED, null, false, List.of()));
 
         sut.observe(TREADMILL.toUpperCase(), 206, status(206, true, START_TS));
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, false));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, false, List.of()));
     }
 
     //owner, 2026-10-17: three minutes - a short trip through the terrace door does not stop the heating
@@ -244,11 +246,11 @@ class WindowSensorsTest {
         assertThat(sut.windowOf(RoomName.LIVING_ROOM).hold()).isFalse();
 
         now.set(START.plusMinutes(3));
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true, List.of()));
 
         //closed again: the hold ends at once
         sut.observe(TREADMILL, 206, status(206, false, START_TS + 200));
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.CLOSED, null, false));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.CLOSED, null, false, List.of()));
     }
 
     //the window that has stood open longest decides, and staying open does not move its start
@@ -262,7 +264,7 @@ class WindowSensorsTest {
         sut.observe(TREADMILL, 202, status(202, true, START_TS + 125));
 
         now.set(START.plusMinutes(3));
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true, List.of()));
     }
 
     //the gateway heard it open before this service did - after a restart, or between two reads
@@ -271,8 +273,8 @@ class WindowSensorsTest {
         gateway("10.0.0.36", window(56, BEDROOM_WINDOW, true, START_TS - 600));
         refresh();
 
-        assertThat(sut.windowOf(RoomName.BEDROOM))
-            .isEqualTo(new RoomWindow(WindowState.OPEN, START.minusMinutes(10), true));
+        assertThat(judgementOf(RoomName.BEDROOM))
+            .isEqualTo(new RoomWindow(WindowState.OPEN, START.minusMinutes(10), true, List.of()));
     }
 
     //a clock of a gateway that runs ahead must not push the hold into the future
@@ -293,7 +295,7 @@ class WindowSensorsTest {
         assertThat(sut.windowOf(RoomName.LIVING_ROOM).hold()).isTrue();
 
         sut.observe(TREADMILL, 202, status(202, false, START_TS + 1));
-        assertThat(sut.windowOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.UNKNOWN, null, false));
+        assertThat(judgementOf(RoomName.LIVING_ROOM)).isEqualTo(new RoomWindow(WindowState.UNKNOWN, null, false, List.of()));
     }
 
     //a sensor sends only on a change: a quiet window stays as it was as long as its gateway answers
@@ -309,11 +311,11 @@ class WindowSensorsTest {
         when(rpc.dynamicComponents("10.0.0.36")).thenReturn(Mono.error(new IllegalStateException("no route to host")));
         now.set(START.plusHours(6).plusMinutes(31));
         refresh();
-        assertThat(sut.windowOf(RoomName.BEDROOM)).isEqualTo(new RoomWindow(WindowState.UNKNOWN, null, false));
+        assertThat(judgementOf(RoomName.BEDROOM)).isEqualTo(new RoomWindow(WindowState.UNKNOWN, null, false, List.of()));
 
         //a publish of the gateway stands for it again, and the window was open all along
         sut.observe(TREADMILL, 56, status(56, true, START_TS));
-        assertThat(sut.windowOf(RoomName.BEDROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true));
+        assertThat(judgementOf(RoomName.BEDROOM)).isEqualTo(new RoomWindow(WindowState.OPEN, START, true, List.of()));
     }
 
     //only the window object (0x2D) of a registered sensor
@@ -344,6 +346,80 @@ class WindowSensorsTest {
         refresh();
 
         assertThat(sut.windowOf(RoomName.BEDROOM).state()).isEqualTo(WindowState.OPEN);
+    }
+
+    //HAS-637: every sensor of the room with its own state, by its registry id, whatever the room says together
+    @Test
+    void should_tell_every_opening_of_a_room_with_its_state() {
+        gateway("10.0.0.36", window(202, WINDOW, false, START_TS - 600), window(206, DOOR, true, START_TS - 60),
+            window(215, BEDROOM_WINDOW, null, null));
+        refresh();
+
+        assertThat(sut.windowOf(RoomName.LIVING_ROOM).openings()).containsExactly(
+            new RoomOpening(67, "Living room window", WindowState.CLOSED, START.minusMinutes(10)),
+            new RoomOpening(68, "Terrace door", WindowState.OPEN, START.minusMinutes(1)));
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings())
+            .containsExactly(new RoomOpening(56, "Bedroom window", WindowState.UNKNOWN, null));
+        assertThat(sut.windowOf(RoomName.OFFICE).openings()).isEmpty();
+    }
+
+    //a repeated "open" does not move the opening; a repeated "closed" is told by the time it was last heard
+    @Test
+    void should_keep_the_time_of_an_opening_and_take_the_last_time_of_a_closed_one() {
+        gateway("10.0.0.36", window(202, WINDOW, false, START_TS), window(206, DOOR, true, START_TS));
+        refresh();
+        now.set(START.plusMinutes(10));
+        observed(202, false, START_TS + 300);
+        observed(206, true, START_TS + 300);
+
+        assertThat(sut.windowOf(RoomName.LIVING_ROOM).openings()).extracting(RoomOpening::since)
+            .containsExactly(START.plusMinutes(5), START);
+    }
+
+    //the time of the last read is no time of a closing: it would move every five minutes
+    @Test
+    void should_give_no_time_of_a_closed_opening_whose_gateway_gave_none() {
+        gateway("10.0.0.36", window(215, BEDROOM_WINDOW, false, null));
+        refresh();
+
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings())
+            .containsExactly(new RoomOpening(56, "Bedroom window", WindowState.CLOSED, null));
+    }
+
+    //a gateway whose clock runs ahead gives no time in the future
+    @Test
+    void should_not_take_a_closing_time_ahead_of_the_clock() {
+        gateway("10.0.0.36", window(215, BEDROOM_WINDOW, false, START_TS + 3600));
+        refresh();
+
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings()).extracting(RoomOpening::since).containsExactly(START);
+    }
+
+    //after a restart a stored reading is unknown until a gateway stands for it, and so is one whose gateway went silent
+    @Test
+    void should_tell_an_opening_unknown_while_no_gateway_stands_for_it() {
+        final RoomOpening unknown = new RoomOpening(56, "Bedroom window", WindowState.UNKNOWN, null);
+        stored(56, true, START_TS - 3600, START.minusHours(1));
+        gateway("10.0.0.36");
+        refresh();
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings()).containsExactly(unknown);
+
+        gateway("10.0.0.36", window(215, BEDROOM_WINDOW, true, START_TS - 3600));
+        refresh();
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings())
+            .containsExactly(new RoomOpening(56, "Bedroom window", WindowState.OPEN, START.minusHours(1)));
+
+        now.set(START.plusMinutes(31));
+        assertThat(sut.windowOf(RoomName.BEDROOM).openings()).containsExactly(unknown);
+    }
+
+    @Test
+    void should_leave_a_switched_off_sensor_out_of_the_openings() {
+        sensors.set(1, sensor(68, "Terrace door", RoomName.LIVING_ROOM, DOOR, false));
+        gateway("10.0.0.36", window(202, WINDOW, false, START_TS), window(206, DOOR, true, START_TS));
+        refresh();
+
+        assertThat(sut.windowOf(RoomName.LIVING_ROOM).openings()).extracting(RoomOpening::deviceId).containsExactly(67L);
     }
 
     //a switched-off sensor is left out of its room; with none left the room has no sensor
@@ -467,6 +543,16 @@ class WindowSensorsTest {
         final LocalDateTime later = START.plusMinutes(31);
         assertThat(sut.valueOf(68, later)).isEmpty();
         assertThat(sut.open(HEATED, later)).isEmpty();
+    }
+
+    //what the sensors of a room say together, without the openings it was judged by
+    private RoomWindow judgementOf(final RoomName room) {
+        final RoomWindow window = sut.windowOf(room);
+        return new RoomWindow(window.state(), window.openSince(), window.hold(), List.of());
+    }
+
+    private void observed(final int component, final boolean open, final long updatedAt) {
+        sut.observe(TREADMILL, component, status(component, open, updatedAt)).as(StepVerifier::create).verifyComplete();
     }
 
     private void refresh() {

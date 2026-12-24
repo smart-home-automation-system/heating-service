@@ -30,6 +30,7 @@ import reactor.test.StepVerifier;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 import static cloud.cholewa.heating.model.HeaterType.FLOOR;
 import static cloud.cholewa.heating.model.HeaterType.RADIATOR;
@@ -550,7 +551,7 @@ class HeatingServiceTest {
     void should_not_switch_a_heater_on_while_a_window_of_the_room_is_held_open() {
         homeStatus.setEnabledHomeHeatingSystem(true);
         when(windowSensors.windowOf(RoomName.BEDROOM))
-            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 50), true));
+            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 50), true, List.of()));
 
         final Room room = Room.builder()
             .name(RoomName.BEDROOM)
@@ -575,7 +576,7 @@ class HeatingServiceTest {
     void should_switch_a_working_heater_off_once_a_window_of_the_room_is_held_open() {
         homeStatus.setEnabledHomeHeatingSystem(true);
         when(windowSensors.windowOf(RoomName.BEDROOM))
-            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 50), true));
+            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 50), true, List.of()));
         when(shellyClient.controlHeaterActor(RADIATOR, RoomName.BEDROOM, false))
             .thenReturn(Mono.just(ShellyProRelayResponse.builder().ison(false).build()));
 
@@ -601,8 +602,8 @@ class HeatingServiceTest {
     void should_heat_while_a_window_is_open_too_briefly_or_its_sensor_is_unknown() {
         homeStatus.setEnabledHomeHeatingSystem(true);
         when(windowSensors.windowOf(RoomName.BEDROOM))
-            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 59), false));
-        when(windowSensors.windowOf(RoomName.OFFICE)).thenReturn(new RoomWindow(WindowState.UNKNOWN, null, false));
+            .thenReturn(new RoomWindow(WindowState.OPEN, LocalDateTime.of(2026, 1, 19, 11, 59), false, List.of()));
+        when(windowSensors.windowOf(RoomName.OFFICE)).thenReturn(new RoomWindow(WindowState.UNKNOWN, null, false, List.of()));
         when(shellyClient.controlHeaterActor(any(), any(), eq(true)))
             .thenReturn(Mono.just(ShellyProRelayResponse.builder().ison(true).build()));
 
