@@ -12,6 +12,7 @@ import cloud.cholewa.heating.model.RoomReply;
 import cloud.cholewa.heating.model.Schedule;
 import cloud.cholewa.heating.model.ScheduleType;
 import cloud.cholewa.heating.model.Temperature;
+import cloud.cholewa.heating.window.RoomOpening;
 import cloud.cholewa.heating.window.RoomWindow;
 import cloud.cholewa.heating.window.WindowSensors;
 import cloud.cholewa.heating.window.WindowSensorsFixture;
@@ -347,16 +348,20 @@ class RoomMapperTest {
         final WindowSensors windowSensors = mock(WindowSensors.class);
         final LocalDateTime openSince = NOW.minusMinutes(4);
         when(windowSensors.windowOf(RoomName.OFFICE, NOW))
-            .thenReturn(new RoomWindow(WindowState.OPEN, openSince, true));
+            .thenReturn(new RoomWindow(WindowState.OPEN, openSince, true, List.of(
+                new RoomOpening(56, "Window", WindowState.OPEN, openSince),
+                new RoomOpening(57, "Door", WindowState.UNKNOWN, null))));
         final RoomMapper mapper = new RoomMapper(Clock.fixed(NOW.atZone(zone).toInstant(), zone), windowSensors, HouseCalendarFixture.weekdays());
 
         assertThat(mapper.toReply(roomWith()).window())
-            .isEqualTo(new RoomReply.Window(WindowState.OPEN, openSince, true));
+            .isEqualTo(new RoomReply.Window(WindowState.OPEN, openSince, true, List.of(
+                new RoomReply.Opening(56, "Window", WindowState.OPEN, openSince),
+                new RoomReply.Opening(57, "Door", WindowState.UNKNOWN, null))));
     }
 
     @Test
     void should_say_so_when_the_room_has_no_sensor() {
         assertThat(sut.toReply(roomWith()).window())
-            .isEqualTo(new RoomReply.Window(WindowState.NO_SENSOR, null, false));
+            .isEqualTo(new RoomReply.Window(WindowState.NO_SENSOR, null, false, List.of()));
     }
 }

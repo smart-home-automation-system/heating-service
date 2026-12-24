@@ -13,7 +13,7 @@ repository themselves; Claude's default role here is analysis, code review and s
 review - the owner had Claude implement the window hold (HAS-232), the decision of every room (HAS-352), the
 Shelly thermometers (HAS-360, HAS-364, HAS-368), the standalone radiator of sanctum (HAS-361), the stuck-open
 alert of the window sensors (HAS-350), the stored window readings (HAS-419), the cold alarm of the room openings
-(HAS-547) and the leave of the sauna (HAS-601).
+(HAS-547), the leave of the sauna (HAS-601) and the state of every opening sensor in `GET /rooms` (HAS-637).
 
 ## Role in the system
 
@@ -44,11 +44,11 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419), the
   `localhost:6005` and a dummy for the three passwords of the broker, so it starts without
   `rabbitmq-password`, `notification-rabbitmq-password` and `device-rabbitmq-password` - under
   `home` alone the start is refused without them (below).
-- Spring Boot **4.2.0** since HAS-547 (4.1.2 since HAS-303, 4.1.1 since HAS-151) with logbook 4.2.0; `cholewa-commons` 2.0.0
+- Spring Boot **4.2.1** since HAS-637 (4.2.0 since HAS-547, 4.1.2 since HAS-303, 4.1.1 since HAS-151) with logbook 4.2.0; `cholewa-commons` 2.0.0
   with it in one change - Boot 4.2.0 moved the classic RabbitMQ support to `spring-boot-starter-rabbitmq` and
   `org.springframework.boot.rabbitmq.autoconfigure`, and the broker of the notification and device connections is read
   from the `RabbitConnectionDetails` bean (`getFirstAddress()`; `RabbitProperties.determineHost` / `determinePort` are
-  deprecated for removal); `smart-home-sdk` 1.31.0 and `shelly-client` 2.9.0 since HAS-601
+  deprecated for removal); `smart-home-sdk` 1.33.0 since HAS-637 and `shelly-client` 2.9.0 since HAS-601
   (no-op bumps; SDK 1.28.0 of HAS-547 brought the household events of a room opening, 1.14.0 `DomainExceptionProcessor`;
   shelly-client 2.4.0 the add-on sensors of a Gen1 status, HAS-368); own libraries on the latest releases, as the org rule
   asks of every service task.
@@ -378,6 +378,16 @@ alert of the window sensors (HAS-350), the stored window readings (HAS-419), the
     `HeatingServiceApplicationTest` pins both listeners on their connections.
   - `GET /rooms` answers `window` (`state` / `openSince` / `hold`), worked out when asked;
     the values of `state` are those of `blinds-service` - the dashboard copies them.
+  - **`window.openings`: every opening sensor of the room with its own state** (HAS-637; `RoomOpening`,
+    `RoomReply.Opening`: `deviceId`, `name`, `state`, `since`). Wire contract - weather-service picks its watched sensors
+    by `deviceId` when it rains (HAS-638, HAS-639). What to keep:
+    - **The room is judged by its openings** (`WindowSensors.windowOf`): every reading is read once, so `state` /
+      `openSince` / `hold` and `openings` of one answer never disagree while the listener writes.
+    - `since` of an open one is `openSince` (a repeated "open" does not move it); of a closed one the
+      `last_updated_ts` of its gateway, which a repeated "closed" moves - the table stores no time of the closing, and
+      this one survives a restart. No time of the gateway - no `since`: the confirmation moves with every read.
+    - Unknown as `isKnown` says - so the first moments after a restart; a switched-off sensor is not listed; a room
+      without a sensor has no `openings` (`NON_EMPTY`).
   - **The last reading of every sensor is stored** (HAS-419, epic HAS-418; `WindowSensorStore`,
     `window_sensor_reading` V7). On 2026-11-10 a grid outage restarted the gateways (firmware 2.1.1) with the service;
     the gateways restored the "open" half of short open/close pairs with its old `last_updated_ts` and lost the

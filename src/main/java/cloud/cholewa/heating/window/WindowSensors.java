@@ -356,27 +356,39 @@ public class WindowSensors {
     }
 
     public RoomWindow windowOf(final RoomName room, final LocalDateTime now) {
-        final List<Long> ids = sensors.get().values().stream()
+        //every reading is read once: the room is judged by the openings it is answered with (HAS-637)
+        final List<RoomOpening> openings = sensors.get().values().stream()
             .filter(sensor -> sensor.enabled() && sensor.room() == room)
-            .map(Sensor::id)
+            .sorted(Comparator.comparingLong(Sensor::id))
+            .map(sensor -> openingOf(sensor, now))
             .toList();
-        if (ids.isEmpty()) {
+        if (openings.isEmpty()) {
             return RoomWindow.NO_SENSOR;
         }
 
-        final List<Reading> known = ids.stream()
-            .map(readings::get)
-            .filter(reading -> isKnown(reading, now))
-            .toList();
-        final Optional<LocalDateTime> openSince = known.stream()
-            .filter(reading -> reading.open())
-            .map(Reading::openSince)
+        final Optional<LocalDateTime> openSince = openings.stream()
+            .filter(opening -> opening.state() == WindowState.OPEN)
+            .map(RoomOpening::since)
             .min(Comparator.naturalOrder());
         if (openSince.isPresent()) {
             final boolean hold = !openSince.get().plus(properties.holdAfter()).isAfter(now);
-            return new RoomWindow(WindowState.OPEN, openSince.get(), hold);
+            return new RoomWindow(WindowState.OPEN, openSince.get(), hold, openings);
         }
-        return new RoomWindow(known.size() < ids.size() ? WindowState.UNKNOWN : WindowState.CLOSED, null, false);
+        final boolean unknown = openings.stream().anyMatch(opening -> opening.state() == WindowState.UNKNOWN);
+        return new RoomWindow(unknown ? WindowState.UNKNOWN : WindowState.CLOSED, null, false, openings);
+    }
+
+    //a closed value without a time of its gateway has no since: the time of the last read would move with every read
+    private RoomOpening openingOf(final Sensor sensor, final LocalDateTime now) {
+        final Reading reading = readings.get(sensor.id());
+        if (!isKnown(reading, now)) {
+            return new RoomOpening(sensor.id(), sensor.name(), WindowState.UNKNOWN, null);
+        }
+        if (reading.open()) {
+            return new RoomOpening(sensor.id(), sensor.name(), WindowState.OPEN, reading.openSince());
+        }
+        final LocalDateTime closedSince = reading.updatedAt() == null ? null : stateAt(reading, now);
+        return new RoomOpening(sensor.id(), sensor.name(), WindowState.CLOSED, closedSince);
     }
 
     //the switched-on sensors of these rooms that have had no known state for gateway-silent-after:

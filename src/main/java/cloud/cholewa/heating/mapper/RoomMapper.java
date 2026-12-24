@@ -7,6 +7,7 @@ import cloud.cholewa.heating.model.Room;
 import cloud.cholewa.heating.model.RoomReply;
 import cloud.cholewa.heating.model.Schedule;
 import cloud.cholewa.heating.model.Temperature;
+import cloud.cholewa.heating.window.RoomOpening;
 import cloud.cholewa.heating.window.RoomWindow;
 import cloud.cholewa.heating.window.WindowSensors;
 import lombok.RequiredArgsConstructor;
@@ -41,7 +42,12 @@ public class RoomMapper {
     }
 
     private RoomReply.Window toWindow(final RoomWindow window) {
-        return new RoomReply.Window(window.state(), window.openSince(), window.hold());
+        return new RoomReply.Window(window.state(), window.openSince(), window.hold(),
+            window.openings().stream().map(this::toOpening).toList());
+    }
+
+    private RoomReply.Opening toOpening(final RoomOpening opening) {
+        return new RoomReply.Opening(opening.deviceId(), opening.name(), opening.state(), opening.since());
     }
 
     private RoomReply.Reading toReading(final Temperature temperature) {

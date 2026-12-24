@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.2.0</version>
+		<version>4.2.1</version>
 		<relativePath/>
 		<!-- lookup parent from a repository -->
 	</parent>
@@ -33,7 +33,7 @@
 		<!--  internal dependencies versions-->
 		<cholewa-commons.version>2.0.0</cholewa-commons.version>
 		<shelly-client.version>2.9.0</shelly-client.version>
-		<smart-home-sdk.version>1.31.0</smart-home-sdk.version>
+		<smart-home-sdk.version>1.33.0</smart-home-sdk.version>
 
 		<!--  plugins versions-->
 		<tidy-maven-plugin.version>1.5.1</tidy-maven-plugin.version>
