@@ -213,7 +213,15 @@ they ask neither a device nor the database.
   "mode": "HEATING",
   "heatingEnabled": true,
   "temperature": {"value": 19.4, "updatedAt": "2026-10-08T18:30:00"},
-  "window": {"state": "open", "openSince": "2026-10-08T18:25:00", "hold": true},
+  "window": {
+    "state": "open",
+    "openSince": "2026-10-08T18:25:00",
+    "hold": true,
+    "openings": [
+      {"deviceId": 66, "name": "Door", "state": "open", "since": "2026-10-08T18:25:00"},
+      {"deviceId": 71, "name": "Window", "state": "unknown"}
+    ]
+  },
   "heaters": [
     {
       "type": "radiator",
@@ -236,6 +244,12 @@ they ask neither a device nor the database.
   since when the one open longest is open, only while `open`; `hold` - the heating of the room
   is held now (open for `heating.window.hold-after`). The values of `state` are those of the
   window of a blind in `blinds-service`.
+- **`window.openings`** names every window and door sensor of the room (HAS-637), by its registry id
+  (`deviceId`), with its registry `name` and its `state`: `open`, `closed` or `unknown` (it never reported,
+  its gateway has been silent for too long, or no gateway has confirmed its state since the start of the
+  service). `since` of an open one is since when it is open; of a closed one, when its gateway last heard
+  "closed" - a repeated "closed" moves it. It is left out while unknown, and for a closed one whose gateway
+  gave no time. A switched-off sensor is not listed, and a room without a sensor has no `openings`.
 - **A missing field means "not known", never "off" or zero.** `temperature` is missing until
   the first reading of the room, `humidity` until one is reported (a Shelly thermometer, since HAS-360 -
   sanctum),
